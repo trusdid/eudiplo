@@ -45,7 +45,6 @@ jobs:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Refuse a pull request from another repository
         if: env.HEAD_REPO != github.repository
@@ -67,7 +66,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The token is given to the two steps that need it, not to the whole job.
       - name: Fetch the code of the pull request into pr-head, as data
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git init -q pr-head
@@ -78,6 +80,11 @@ jobs:
           git diff "$base" "$HEAD_SHA" > ../pr.diff
           git diff --stat "$base" "$HEAD_SHA" | tail -n 1
           rm -rf .git
+          # What stays is read as text only. A symbolic link could point outside the folder, and
+          # a settings file of Claude Code in the pull request must not reach the reviewer as
+          # settings. Both are still in pr.diff, where the reviewer reads them as a change.
+          find . -type l -delete
+          find . \( -name .claude -o -name CLAUDE.md -o -name CLAUDE.local.md -o -name .mcp.json \) -prune -exec rm -r {} +
       - name: Review
         id: review
         uses: anthropics/claude-code-action@e64b670fe3349ddab6c8e02eb5d8fa3abfa981ae # v1.0.298
@@ -122,10 +129,12 @@ jobs:
             --max-turns 60
             --add-dir pr-head
             --allowedTools "Read,Glob,Grep"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"type":"string","enum":["HIGH","MEDIUM","LOW"]},"file":{"type":"string"},"line":{"type":"integer"},"title":{"type":"string"},"description":{"type":"string"},"recommendation":{"type":"string"}},"required":["severity","file","title","description"]}}},"required":["verdict","summary","findings"]}'
       - name: Write the result, and pass or fail
         if: always()
         env:
+          GH_TOKEN: ${{ github.token }}
           RESULT: ${{ steps.review.outputs.structured_output }}
           CONCLUSION: ${{ steps.review.outputs.conclusion }}
         run: |
@@ -146,14 +155,15 @@ jobs:
             {
               if [ "$ok" = "1" ]; then echo "## Security review: passed"; else echo "## Security review: failed"; fi
               echo
-              jq -r '.summary' result.json
+              # The text of the model is written as plain text: no table cell, no HTML, no link or picture, no mention.
+              jq -r 'def plain: gsub("&"; "&amp;") | gsub("[|\n\r`\\[\\]]"; " ") | gsub("<"; "&lt;") | gsub("@"; "@ "); .summary | plain' result.json
               echo
               echo "Findings: $(jq '.findings | length' result.json), of high severity: $high. Commit: \`$HEAD_SHA\`."
               if [ "$(jq '.findings | length' result.json)" != "0" ]; then
                 echo
                 echo "| Severity | File | Line | Finding | What to do |"
                 echo "|---|---|---|---|---|"
-                jq -r '.findings[] | "| \(.severity) | `\(.file)` | \(.line // "") | **\(.title | gsub("[|\n]"; " "))** \(.description | gsub("[|\n]"; " ")) | \((.recommendation // "") | gsub("[|\n]"; " ")) |"' result.json
+                jq -r 'def plain: gsub("&"; "&amp;") | gsub("[|\n\r`\\[\\]]"; " ") | gsub("<"; "&lt;") | gsub("@"; "@ "); .findings[] | "| \(.severity) | `\(.file | plain)` | \(.line // "") | **\(.title | plain)** \(.description | plain) | \((.recommendation // "") | plain) |"' result.json
               fi
             } > report.md
           fi

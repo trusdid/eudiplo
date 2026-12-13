@@ -44,7 +44,8 @@ tenant and presentation files with fields of a later version (below).
 documents it writes mean what the files meant to 10.x. A bare file with a
 field that only a later version has, which 10.x therefore refused, gets the
 first version with that field: a presentation file with
-`allowUntrustedIssuers` or `allowOverasking` becomes v6, and a trust list file with `website` or
+`allowUntrustedIssuers` or `allowOverasking` becomes v6, one with
+`requireSameHolderKey` v7, and a trust list file with `website` or
 `phone` in an entity's `info`, as `GET /api/trust-list/{id}/export` of 10.x
 writes it, v2, whose upgrade then stops at the v2 → v3 step with the
 required inputs of TrustList v3; one with `scheme` or `profile`, as the export
@@ -73,7 +74,7 @@ rejects versions newer than its own.
 | `KeyChainDefaults`   | `KeyChainDefaultsConfigFile`  | 2               | yes       |
 | `IssuanceConfig`     | `IssuanceConfigFile`          | 8               | yes       |
 | `CredentialConfig`   | `CredentialConfigFile`        | 10              |           |
-| `PresentationConfig` | `PresentationConfigFile`      | 6               |           |
+| `PresentationConfig` | `PresentationConfigFile`      | 7               |           |
 | `AttributeProvider`  | `AttributeProviderConfigFile` | 2               |           |
 | `WebhookEndpoint`    | `WebhookEndpointConfigFile`   | 3               |           |
 | `TrustList`          | `TrustListConfigFile`         | 3               |           |
@@ -162,6 +163,14 @@ query is refused on import (`REGISTRATION_CERTIFICATE_REFUSED`) until the file
 sets it. `eudiplo config upgrade` wraps a bare presentation file with
 `allowUntrustedIssuers` or `allowOverasking` as v6 (10.x read it as v5 and
 refused it). 10.x cannot read v6 files.
+
+**PresentationConfig v7** came after EUDIPLO 11.0. It adds the optional
+`requireSameHolderKey`: a response is refused unless all presented
+credentials are bound to one holder key
+([One holder for all credentials](../presentation/dcql.md#one-holder-for-all-credentials)).
+A v6 file is a valid v7 file and keeps its behavior. `eudiplo config upgrade`
+wraps a bare presentation file with `requireSameHolderKey` as v7. 11.0.x cannot
+read v7 files.
 
 **IssuanceConfig v4** came with EUDIPLO 10.0. It adds the optional
 `walletAttestationStatusCheckMode` (`strict`, `best_effort` or `disabled`) to the

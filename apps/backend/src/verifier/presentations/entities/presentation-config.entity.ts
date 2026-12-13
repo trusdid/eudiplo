@@ -499,4 +499,17 @@ export class PresentationConfig {
     })
     @Column("boolean", { default: false })
     allowOverasking?: boolean;
+
+    /**
+     * Refuse a response whose presented credentials are not all bound to
+     * the same holder key. For a request that combines the claims of several
+     * credentials into one identity. Defaults to `false`.
+     */
+    @ApiPropertyOptional({
+        description:
+            "Refuse a response whose presented credentials are not all bound to the same holder key. Each credential proves possession of its own key; this adds that all of them belong to one holder, for a request that combines the claims of several credentials into one identity. Applies to OpenID4VP responses; a credential for which no holder key was verified, such as an mDOC, is refused. ISO 18013-7 requests return one credential and are not affected. Defaults to false.",
+        default: false,
+    })
+    @Column("boolean", { default: false })
+    requireSameHolderKey?: boolean;
 }

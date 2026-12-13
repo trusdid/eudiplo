@@ -118,6 +118,7 @@ Only the first event finishes the session: it moves a `fetched` session to `comp
 Some failures have no code; `failureCode` and `outcome.error` are absent and `errorReason` describes the problem. Examples:
 
 - `Missing required credentials: ...` or `Missing required claims for credential '...': ...`: the response does not satisfy the DCQL query.
+- `Credentials bound to another holder key than "...": ...` or `Credentials without a holder key that can be compared: ...`: the presentation configuration sets `requireSameHolderKey` and the response does not meet it ([One holder for all credentials](../presentation/dcql.md#one-holder-for-all-credentials)).
 - `Presentation validation failed: ...`: for example a transaction data hash mismatch, an invalid key binding, or several presentations for a query without `multiple`.
 - `HPKE decryption failed`: an ISO 18013-7 response that cannot be decrypted.
 

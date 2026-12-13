@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { calculateJwkThumbprint, type JWK } from "jose";
 import { PinoLogger } from "nestjs-pino";
 import {
     SdJwtVerificationError,
@@ -117,6 +118,9 @@ export class SdJwtCredentialVerifierFormat implements CredentialVerifierFormat {
             // credential is verified, since an entry referencing several
             // credentials needs its hash in only one of them.
             keyBinding: (result.kb?.payload ?? {}) as TransactionDataKeyBinding,
+            holderKeyThumbprint: await holderKeyThumbprint(
+                result.kb ? payload.cnf : undefined,
+            ),
         };
     }
 
@@ -181,6 +185,23 @@ function normalizeDcApiOrigin(origin: string | undefined): string | undefined {
         }
 
         return parsed.origin;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * RFC 7638 thumbprint of the holder key in `cnf.jwk`, for a presentation
+ * whose KB-JWT was verified with that key. Undefined without a verified key
+ * binding or for a key that has no thumbprint.
+ */
+async function holderKeyThumbprint(cnf: unknown): Promise<string | undefined> {
+    const jwk = (cnf as { jwk?: JWK } | undefined)?.jwk;
+    if (!jwk || typeof jwk !== "object") {
+        return undefined;
+    }
+    try {
+        return await calculateJwkThumbprint(jwk, "sha256");
     } catch {
         return undefined;
     }

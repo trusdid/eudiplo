@@ -24,6 +24,7 @@ import {
     missingClaimsViolation,
     type VerifierCredentialFormat,
 } from "../domain/dcql-claim-policy.js";
+import { holderKeyViolation } from "../domain/same-holder-key.js";
 import { verifyTransactionDataBinding } from "../domain/transaction-data-binding.js";
 import { missingTrustedAuthorities } from "../domain/trusted-authority-requirement.js";
 import {
@@ -45,6 +46,8 @@ export interface PresentationQuery {
     skewSeconds?: number;
     /** Accept credential queries without `trusted_authorities`. */
     allowUntrustedIssuers?: boolean | null;
+    /** Refuse a response whose credentials are not all bound to one holder key. */
+    requireSameHolderKey?: boolean | null;
     dcql_query: {
         credentials: Array<
             DcqlCredentialQuery & {
@@ -65,7 +68,8 @@ export type VerifiedPresentation = Array<{
 
 /**
  * The response does not satisfy the DCQL query: missing credentials or
- * claims, or claims without a requested value.
+ * claims, or claims without a requested value; or its credentials are not
+ * bound to one holder key while the configuration requires that.
  */
 export class IncompletePresentationError extends Error {
     readonly code: IncompletePresentation["code"];
@@ -299,6 +303,7 @@ export class VerifyPresentationResponse {
                         return {
                             claims: result.claims,
                             trust: result.provenance,
+                            holderKeyThumbprint: result.holderKeyThumbprint,
                             presentation: result.keyBinding && {
                                 credentialId,
                                 index,
@@ -312,12 +317,30 @@ export class VerifyPresentationResponse {
                     id: credentialId,
                     values: results.map(({ claims }) => claims),
                     trust: results[0]?.trust,
+                    holderKeys: results.map(({ holderKeyThumbprint }) => ({
+                        credentialId,
+                        thumbprint: holderKeyThumbprint,
+                    })),
                     presentations: results.flatMap(({ presentation }) =>
                         presentation ? [presentation] : [],
                     ),
                 };
             }),
         );
+
+        if (query.requireSameHolderKey) {
+            // In the order of the query, so that the credentials named do
+            // not depend on the order of the wallet's vp_token.
+            const order = query.dcql_query.credentials.map(({ id }) => id);
+            const violation = holderKeyViolation(
+                [...verified]
+                    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+                    .flatMap(({ holderKeys }) => holderKeys),
+            );
+            if (violation) {
+                throw new IncompletePresentationError(violation);
+            }
+        }
 
         // An entry may reference several credentials, of which the wallet
         // uses one to authorize it (OID4VP 1.0 §5.1), so the hashes are

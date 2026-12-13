@@ -405,7 +405,7 @@ describe("config upgrade", () => {
             ),
         );
         expect(result.$schema).toBe(
-            "https://eudiplo.dev/schemas/v6/PresentationConfigFile.schema.json",
+            "https://eudiplo.dev/schemas/v7/PresentationConfigFile.schema.json",
         );
         expect(result.spec).toEqual(spec);
     });
@@ -434,11 +434,11 @@ describe("config upgrade", () => {
         );
         await expect(access(`${source}.upgraded.json`)).rejects.toThrow();
 
-        // The decision: a v6 file that opts in is current.
+        // The decision: a file of the current version that opts in is current.
         await writeFile(
             source,
             JSON.stringify({
-                $schema: schemaUrl("PresentationConfig", 6),
+                $schema: schemaUrl("PresentationConfig", 7),
                 spec: {
                     id: "age",
                     allowUntrustedIssuers: true,
@@ -451,7 +451,7 @@ describe("config upgrade", () => {
         ).toBe(0);
     });
 
-    it("accepts allowOverasking in a v6 presentation configuration and does not add it to an upgraded v5 file", async () => {
+    it("accepts allowOverasking and requireSameHolderKey in a presentation configuration of the current version and adds neither to an upgraded file", async () => {
         const { cwd, context } = await setup();
         const credential = {
             id: "pid",
@@ -465,10 +465,11 @@ describe("config upgrade", () => {
         await writeFile(
             current,
             JSON.stringify({
-                $schema: schemaUrl("PresentationConfig", 6),
+                $schema: schemaUrl("PresentationConfig", 7),
                 spec: {
                     id: "current",
                     allowOverasking: true,
+                    requireSameHolderKey: true,
                     dcql_query: { credentials: [credential] },
                     registration_cert: { jwt: "e30.e30." },
                 },
@@ -477,6 +478,41 @@ describe("config upgrade", () => {
         expect(
             await runCli(["config", "upgrade", current, "--check"], context),
         ).toBe(0);
+
+        // A v6 file with the opt-in of v6 is upgraded and keeps it; the field
+        // of v7 is refused in a v6 file.
+        const earlier = join(cwd, "earlier.json");
+        const earlierSpec = {
+            id: "earlier",
+            allowOverasking: true,
+            dcql_query: { credentials: [credential] },
+            registration_cert: { jwt: "e30.e30." },
+        };
+        await writeFile(
+            earlier,
+            JSON.stringify({
+                $schema: schemaUrl("PresentationConfig", 6),
+                spec: earlierSpec,
+            }),
+        );
+        expect(await runCli(["config", "upgrade", earlier], context)).toBe(0);
+        const upgraded = JSON.parse(
+            await readFile(`${earlier}.upgraded.json`, "utf8"),
+        );
+        expect(upgraded.$schema).toBe(schemaUrl("PresentationConfig", 7));
+        expect(upgraded.spec).toEqual(earlierSpec);
+        expect(upgraded.spec).not.toHaveProperty("requireSameHolderKey");
+        const refused = join(cwd, "refused.json");
+        await writeFile(
+            refused,
+            JSON.stringify({
+                $schema: schemaUrl("PresentationConfig", 6),
+                spec: { ...earlierSpec, requireSameHolderKey: true },
+            }),
+        );
+        expect(
+            await runCli(["config", "upgrade", refused, "--check"], context),
+        ).not.toBe(0);
 
         const source = join(cwd, "age.json");
         const spec = {
@@ -495,7 +531,7 @@ describe("config upgrade", () => {
         const result = JSON.parse(
             await readFile(`${source}.upgraded.json`, "utf8"),
         );
-        expect(result.$schema).toBe(schemaUrl("PresentationConfig", 6));
+        expect(result.$schema).toBe(schemaUrl("PresentationConfig", 7));
         expect(result.spec).toEqual(spec);
         expect(result.spec).not.toHaveProperty("allowOverasking");
     });
@@ -1416,7 +1452,7 @@ describe("config upgrade", () => {
         const result = JSON.parse(
             await readFile(join(cwd, "age.json.upgraded.json"), "utf8"),
         );
-        expect(result.$schema).toBe(schemaUrl("PresentationConfig", 6));
+        expect(result.$schema).toBe(schemaUrl("PresentationConfig", 7));
         expect(result.spec.registration_cert).toEqual({
             purpose,
             privacy_policy: "https://verifier.example/privacy",

@@ -104,7 +104,8 @@ flowchart TB
     T --> H[Holder binding: nonce, audience]
     H --> X[Status list check]
     X --> Q[Requested type, claims disclosed<br/>with accepted values?]
-    Q --> D[Transaction data authorized<br/>by a referenced credential?]
+    Q --> K[One holder key for all credentials?<br/>only with requireSameHolderKey]
+    K --> D[Transaction data authorized<br/>by a referenced credential?]
     D --> OK[Session completed]
     C -->|no| F[Session failed]
     S -->|invalid| F
@@ -112,6 +113,7 @@ flowchart TB
     H -->|mismatch| F
     X -->|revoked, suspended,<br/>malformed or unavailable| F
     Q -->|other type, missing<br/>or other value| F
+    K -->|different or no holder key| F
     D -->|no matching hash| F
 ```
 
@@ -120,7 +122,8 @@ flowchart TB
 3. **Holder binding.** The key binding JWT (SD-JWT VC) or device authentication (mdoc) must match the request's `nonce` and audience.
 4. **Status.** The credential's status list is fetched and checked according to `statusCheckMode`: `strict` fails if the list is unavailable, `best_effort` continues, `disabled` skips the check. A credential without status information, such as a short-lived one, is accepted in every mode, except a PID valid for more than 24 hours: `strict` rejects it and `best_effort` accepts it with a warning. A malformed status reference fails in `strict` and `best_effort` before any list is fetched, and so does an oversized status list once it is fetched ([`statusCheckMode`](../reference/presentation-configuration.md)). A credential whose status names only another status mechanism cannot be checked, so `strict` rejects it and `best_effort` accepts it.
 5. **Type and claims.** The credential's type must be one the query's `meta` names: an SD-JWT VC `vct` in `vct_values`, an mdoc docType equal to `doctype_value` (`credential_type_mismatch` otherwise, [Credential type](../presentation/dcql.md#credential-type)). The requested claims, or one of the `claim_sets`, must be disclosed, each with one of its `values` if the claim query lists them (`claim_value_mismatch` otherwise).
-6. **Transaction data.** Once all credentials are verified, each transaction data entry must be authorized by one SD-JWT VC it references, with the entry's hash in its key binding JWT ([Transaction data](../presentation/transaction-data.md#how-eudiplo-checks-the-binding)).
+6. **One holder.** Only when the configuration sets `requireSameHolderKey`: all presented credentials must be bound to the same holder key ([One holder for all credentials](../presentation/dcql.md#one-holder-for-all-credentials)).
+7. **Transaction data.** Once all credentials are verified, each transaction data entry must be authorized by one SD-JWT VC it references, with the entry's hash in its key binding JWT ([Transaction data](../presentation/transaction-data.md#how-eudiplo-checks-the-binding)).
 
 A failed check records the failure as a structured `outcome` on the session, with a machine-readable code such as `trust_chain_not_trusted` ([Session outcome](../reference/session-outcome.md)).
 

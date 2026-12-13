@@ -63,6 +63,12 @@ export interface IncompletePresentation {
         missingClaims?: Record<string, string[]>;
         mismatchedClaims?: Record<string, string[]>;
         unsatisfiedCredentialSets?: number[];
+        /**
+         * Credential query ids whose credentials are bound to another holder
+         * key than the first one, or for which no holder key was verified;
+         * the message says which of the two.
+         */
+        differentHolderKeys?: string[];
     };
 }
 

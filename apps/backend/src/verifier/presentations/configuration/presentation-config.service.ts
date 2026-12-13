@@ -207,6 +207,7 @@ export class PresentationConfigService {
             // turns a stored one off instead of keeping it.
             allowUntrustedIssuers: vprequest.allowUntrustedIssuers === true,
             allowOverasking: vprequest.allowOverasking === true,
+            requireSameHolderKey: vprequest.requireSameHolderKey === true,
             tenantId,
         } as PresentationConfig;
         await this.registrationCertificates.validate(merged);
@@ -389,6 +390,7 @@ function sanitizeForLog(config: PresentationConfig): Record<string, unknown> {
         readerAuth: config.readerAuth,
         allowUntrustedIssuers: config.allowUntrustedIssuers,
         allowOverasking: config.allowOverasking,
+        requireSameHolderKey: config.requireSameHolderKey,
     };
 }
 

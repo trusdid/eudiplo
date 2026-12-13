@@ -35,7 +35,10 @@ function setup(
     result: Partial<CredentialVerificationResult> = {},
     request: Record<string, unknown> = {},
     credentialSets?: PresentationQuery["dcql_query"]["credential_sets"],
-    options: { allowUntrustedIssuers?: boolean } = {},
+    options: {
+        allowUntrustedIssuers?: boolean;
+        requireSameHolderKey?: boolean;
+    } = {},
 ) {
     const format: CredentialVerifierFormat = {
         format: "dc+sd-jwt",
@@ -76,6 +79,7 @@ function setup(
         // Most cases are about other checks; the requirement itself has its
         // own cases.
         allowUntrustedIssuers: options.allowUntrustedIssuers ?? true,
+        requireSameHolderKey: options.requireSameHolderKey,
         dcql_query: { credentials, credential_sets: credentialSets },
     };
     const run = (vpToken: Record<string, string[]>) =>
@@ -421,6 +425,106 @@ describe("VerifyPresentationResponse", () => {
             });
 
             await expect(run({ pid: ["vp"] })).resolves.toHaveLength(1);
+        });
+    });
+
+    describe("same holder key", () => {
+        const setupTwo = (requireSameHolderKey: boolean | undefined) => {
+            const context = setup(
+                [{ id: "identity" }, { id: "email" }],
+                {},
+                {},
+                undefined,
+                { requireSameHolderKey },
+            );
+            const keys: Record<string, string | undefined> = {};
+            vi.mocked(context.format.verify).mockImplementation(
+                (credential: string) =>
+                    Promise.resolve({
+                        verified: true,
+                        claims: { given_name: "Erika" },
+                        missingClaims: [],
+                        mismatchedClaims: [],
+                        holderKeyThumbprint: keys[credential],
+                    }),
+            );
+            return { ...context, keys };
+        };
+        const response = { identity: ["identity-vp"], email: ["email-vp"] };
+
+        it("accepts credentials of different holder keys unless the configuration requires one", async () => {
+            const { run, keys } = setupTwo(undefined);
+            keys["identity-vp"] = "key-a";
+            keys["email-vp"] = "key-b";
+
+            await expect(run(response)).resolves.toHaveLength(2);
+        });
+
+        it("accepts credentials that are bound to the same holder key", async () => {
+            const { run, keys } = setupTwo(true);
+            keys["identity-vp"] = "key-a";
+            keys["email-vp"] = "key-a";
+
+            await expect(run(response)).resolves.toHaveLength(2);
+        });
+
+        it("rejects credentials that are bound to different holder keys", async () => {
+            const { run, keys } = setupTwo(true);
+            keys["identity-vp"] = "key-a";
+            keys["email-vp"] = "key-b";
+
+            await expect(run(response)).rejects.toMatchObject({
+                name: "IncompletePresentationError",
+                details: { differentHolderKeys: ["email"] },
+            });
+        });
+
+        it("names the later credential of the query whatever the order of the response", async () => {
+            const { run, keys } = setupTwo(true);
+            keys["identity-vp"] = "key-a";
+            keys["email-vp"] = "key-b";
+
+            await expect(
+                run({ email: ["email-vp"], identity: ["identity-vp"] }),
+            ).rejects.toMatchObject({
+                details: { differentHolderKeys: ["email"] },
+            });
+        });
+
+        it("compares every presentation of a query that allows multiple", async () => {
+            const context = setup(
+                [{ id: "identity", multiple: true }],
+                {},
+                {},
+                undefined,
+                { requireSameHolderKey: true },
+            );
+            vi.mocked(context.format.verify).mockImplementation(
+                (credential: string) =>
+                    Promise.resolve({
+                        verified: true,
+                        claims: {},
+                        missingClaims: [],
+                        mismatchedClaims: [],
+                        holderKeyThumbprint: credential,
+                    }),
+            );
+
+            await expect(
+                context.run({ identity: ["key-a", "key-b"] }),
+            ).rejects.toMatchObject({
+                details: { differentHolderKeys: ["identity"] },
+            });
+        });
+
+        it("rejects a credential whose format reports no holder key", async () => {
+            const { run, keys } = setupTwo(true);
+            keys["identity-vp"] = "key-a";
+
+            await expect(run(response)).rejects.toMatchObject({
+                name: "IncompletePresentationError",
+                details: { differentHolderKeys: ["email"] },
+            });
         });
     });
 

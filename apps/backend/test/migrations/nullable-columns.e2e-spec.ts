@@ -18,6 +18,7 @@ import { AddStatusListPublication1788400000000 } from "../../src/database/migrat
 import { AddTenantStatusListPublication1788400000001 } from "../../src/database/migrations/1788400000001-AddTenantStatusListPublication.js";
 import { AddSignedMetadataToIssuanceConfig1788500000000 } from "../../src/database/migrations/1788500000000-AddSignedMetadataToIssuanceConfig.js";
 import { AddClientSecretRef1788900000000 } from "../../src/database/migrations/1788900000000-AddClientSecretRef.js";
+import { AddRequireSameHolderKeyToPresentationConfig1789100000000 } from "../../src/database/migrations/1789100000000-AddRequireSameHolderKeyToPresentationConfig.js";
 import {
     describeNullableColumn,
     describeNullableSessionColumn,
@@ -707,5 +708,43 @@ describe("Migration tests: nullable-columns", () => {
         "AddCancelReasonToSession1785100000000",
         new AddCancelReasonToSession1785100000000(),
         "cancelReason",
+    );
+
+    describeNullableColumn(
+        "AddRequireSameHolderKeyToPresentationConfig1789100000000",
+        new AddRequireSameHolderKeyToPresentationConfig1789100000000(),
+        {
+            table: "presentation_config",
+            column: "requireSameHolderKey",
+            entities: async () => {
+                const [
+                    { PresentationConfig },
+                    { WebhookEndpointEntity },
+                    { TenantEntity },
+                    { ClientEntity },
+                ] = await Promise.all([
+                    import(
+                        "../../src/verifier/presentations/entities/presentation-config.entity.js"
+                    ),
+                    import(
+                        "../../src/issuer/configuration/webhook-endpoint/entities/webhook-endpoint.entity.js"
+                    ),
+                    import("../../src/auth/tenant/entities/tenant.entity.js"),
+                    import("../../src/auth/client/entities/client.entity.js"),
+                ]);
+                return [
+                    PresentationConfig,
+                    WebhookEndpointEntity,
+                    TenantEntity,
+                    ClientEntity,
+                ];
+            },
+            seed: [
+                `INSERT INTO "tenant_entity" ("id", "name") VALUES ('t', 't')`,
+                `INSERT INTO "presentation_config" ("id", "tenantId", "dcql_query") VALUES ('pid', 't', '{"credentials":[]}')`,
+            ],
+            row: `"id" = 'pid'`,
+            defaultValue: { sqlite: 0, postgres: false },
+        },
     );
 });

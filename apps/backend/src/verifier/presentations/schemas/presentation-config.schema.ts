@@ -540,6 +540,12 @@ export const PresentationConfigCreateSchema = z
             .describe(
                 "Attach a registration certificate (registration_cert.jwt) that does not authorize every credential the DCQL query requests: the overasking check is skipped, the certificate's other checks still apply. Without a registration certificate it has no effect. For development and interoperability tests only. Defaults to false.",
             ),
+        requireSameHolderKey: z
+            .boolean()
+            .optional()
+            .describe(
+                "Refuse a response whose presented credentials are not all bound to the same holder key. Each credential proves possession of its own key; this adds that all of them belong to one holder, for a request that combines the claims of several credentials into one identity. Applies to OpenID4VP responses; a credential for which no holder key was verified, such as an mDOC, is refused. ISO 18013-7 requests return one credential and are not affected. Defaults to false.",
+            ),
     })
     .describe("Payload for creating presentation verifier configuration.")
     .strict();

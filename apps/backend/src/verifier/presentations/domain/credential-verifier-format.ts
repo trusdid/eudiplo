@@ -102,6 +102,13 @@ export type CredentialVerificationResult =
            * KB-JWT); undefined for mdoc.
            */
           keyBinding?: TransactionDataKeyBinding;
+          /**
+           * RFC 7638 thumbprint (SHA-256) of the key the presentation is
+           * bound to, for the check that all credentials of a response
+           * share one holder key (`requireSameHolderKey`). Set by formats
+           * that report it (SD-JWT VC with key binding); undefined for mdoc.
+           */
+          holderKeyThumbprint?: string;
       }
     | {
           verified: false;

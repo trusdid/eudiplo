@@ -156,6 +156,51 @@ describe("PresentationConfigService trusted authorities", () => {
         );
     });
 
+    it("stores requireSameHolderKey only when a replacing config sets it", async () => {
+        const { service, repository } = setup();
+        repository.findOneBy.mockResolvedValue({
+            id: "pid",
+            tenantId: "tenant",
+            dcql_query: { credentials: [trustedPid] },
+            requireSameHolderKey: true,
+        });
+
+        await service.storePresentationConfig("tenant", {
+            id: "pid",
+            dcql_query: { credentials: [trustedPid] },
+        } as any);
+        expect(repository.save).toHaveBeenLastCalledWith(
+            expect.objectContaining({ requireSameHolderKey: false }),
+        );
+
+        await service.storePresentationConfig("tenant", {
+            id: "pid",
+            dcql_query: { credentials: [trustedPid] },
+            requireSameHolderKey: true,
+        } as any);
+        expect(repository.save).toHaveBeenLastCalledWith(
+            expect.objectContaining({ requireSameHolderKey: true }),
+        );
+    });
+
+    it("keeps a stored requireSameHolderKey on an update that does not name it", async () => {
+        const { service, repository } = setup();
+        repository.findOneBy.mockResolvedValue({
+            id: "pid",
+            tenantId: "tenant",
+            dcql_query: { credentials: [trustedPid] },
+            requireSameHolderKey: true,
+        });
+
+        await service.updatePresentationConfig("pid", "tenant", {
+            description: "renamed",
+        } as any);
+
+        expect(repository.save).toHaveBeenCalledWith(
+            expect.objectContaining({ requireSameHolderKey: true }),
+        );
+    });
+
     it("keeps a stored opt-in on an update that does not name allowUntrustedIssuers", async () => {
         const { service, repository } = setup({
             stored: [untrustedPid],

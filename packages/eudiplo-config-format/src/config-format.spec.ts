@@ -2632,6 +2632,7 @@ describe("PresentationConfig v1 to v2", () => {
             "presentation-config-v4-allowed-origins",
             "presentation-config-v5-registration-certificate",
             "presentation-config-v6-allow-untrusted-issuers",
+            "presentation-config-v7-require-same-holder-key",
         ]);
         expect(result.document.spec.registration_cert).toEqual({
             privacy_policy: privacy.privacy_policy,
@@ -2740,9 +2741,10 @@ describe("PresentationConfig v2 to v3", () => {
             "presentation-config-v4-allowed-origins",
             "presentation-config-v5-registration-certificate",
             "presentation-config-v6-allow-untrusted-issuers",
+            "presentation-config-v7-require-same-holder-key",
         ]);
         expect(result.document.$schema).toBe(
-            schemaUrl("PresentationConfig", 6),
+            schemaUrl("PresentationConfig", 7),
         );
         expect(result.document.spec).toEqual(v2.spec);
         expect(
@@ -2811,9 +2813,10 @@ describe("PresentationConfig v3 to v4", () => {
             "presentation-config-v4-allowed-origins",
             "presentation-config-v5-registration-certificate",
             "presentation-config-v6-allow-untrusted-issuers",
+            "presentation-config-v7-require-same-holder-key",
         ]);
         expect(result.document.$schema).toBe(
-            schemaUrl("PresentationConfig", 6),
+            schemaUrl("PresentationConfig", 7),
         );
         expect(result.document.spec).toEqual(spec);
         expect(
@@ -3521,6 +3524,7 @@ describe("PresentationConfig v4 to v5", () => {
         expect(result.migrations).toEqual([
             "presentation-config-v5-registration-certificate",
             "presentation-config-v6-allow-untrusted-issuers",
+            "presentation-config-v7-require-same-holder-key",
         ]);
         expect(result.issues).toEqual([]);
         expect(result.document.spec.registration_cert).toEqual({
@@ -3741,6 +3745,7 @@ describe("PresentationConfig v5 to v6", () => {
 
         expect(result.migrations).toEqual([
             "presentation-config-v6-allow-untrusted-issuers",
+            "presentation-config-v7-require-same-holder-key",
         ]);
         expect(result.issues).toEqual([]);
         expect(result.document.$schema).toBe(schemaUrl("PresentationConfig"));
@@ -3833,5 +3838,57 @@ describe("PresentationConfig v5 to v6", () => {
                 allowOverasking: false,
             }),
         ).toBe(6);
+    });
+});
+
+describe("PresentationConfig v6 to v7", () => {
+    const credential = {
+        id: "pid",
+        format: "dc+sd-jwt",
+        meta: { vct_values: ["urn:eudi:pid:de:1"] },
+        trusted_authorities: [
+            { type: "etsi_tl", values: [{ trustListId: "pid-issuers" }] },
+        ],
+    };
+    const v6 = {
+        $schema: schemaUrl("PresentationConfig", 6),
+        spec: { id: "login", dcql_query: { credentials: [credential] } },
+    };
+
+    it("upgrades a v6 document unchanged and only once", () => {
+        const result = migrateDocument(v6, validateConfigDocument);
+
+        expect(result.migrations).toEqual([
+            "presentation-config-v7-require-same-holder-key",
+        ]);
+        expect(result.issues).toEqual([]);
+        expect(result.document.$schema).toBe(schemaUrl("PresentationConfig"));
+        expect(result.document.spec).toEqual(v6.spec);
+        expect(
+            migrateDocument(result.document, validateConfigDocument).migrations,
+        ).toEqual([]);
+    });
+
+    it("accepts requireSameHolderKey in v7 and refuses it in v6", () => {
+        const spec = { ...v6.spec, requireSameHolderKey: true };
+
+        expect(
+            validateConfigDocument({
+                $schema: schemaUrl("PresentationConfig", 7),
+                spec,
+            }),
+        ).toEqual([]);
+        expect(
+            validateConfigDocument({ ...v6, spec }).length,
+        ).toBeGreaterThan(0);
+    });
+
+    it("reads a bare presentation file with requireSameHolderKey as v7", () => {
+        expect(
+            bareFileVersion("PresentationConfig", {
+                ...v6.spec,
+                requireSameHolderKey: true,
+            }),
+        ).toBe(7);
     });
 });

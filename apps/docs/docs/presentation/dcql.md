@@ -152,6 +152,24 @@ By default a query matches one credential, and a response with several presentat
 }
 ```
 
+## One holder for all credentials
+
+Each presented credential proves possession of its own holder key. That does not show that the credentials of one response belong to the same holder: a wallet that controls two keys can answer with the identity credential of one person and the e-mail credential of another. When you combine the claims of several credentials into one identity, set `requireSameHolderKey` on the [presentation configuration](../reference/presentation-configuration.md):
+
+```bash
+curl -X PATCH "$EUDIPLO_URL/api/verifier/config/login" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "requireSameHolderKey": true }'
+```
+
+EUDIPLO then refuses an OpenID4VP response unless every presented credential is bound to the same holder key (`cnf`), including each presentation of a query with `multiple`. The wallet gets `400` and the session fails; its `errorReason` names the credential queries ([Session outcome](../reference/session-outcome.md#other-failures)).
+
+- The keys of SD-JWT VCs are compared, as verified with their key binding JWT. A credential for which no holder key was verified, such as an mDOC, is refused while the setting is on.
+- The request cannot tell the wallet about this rule. Wallets often hold each credential under its own key, which OpenID4VCI recommends for batches (OpenID4VCI 1.0, Section 3.3.2); such a wallet cannot answer. Use the setting only when the issuers bind the credentials you ask for to one key of the wallet.
+- It has no effect on `iso-18013-7` requests, which return one credential.
+- The setting is part of the API and of configuration files; the Web Client does not show or set it.
+- It does not replace the issuer's part: whether several credentials of one key describe one person depends on how they were issued.
+
 ## Intent to retain (mDOC)
 
 For `mso_mdoc` claims, `intent_to_retain: true` tells the wallet and the user that you store the element after the presentation. It is sent in OpenID4VP requests; [ISO 18013-7 requests](requests.md#iso-18013-7-annex-c) always send `false`.

@@ -3010,6 +3010,8 @@ export class ConfigBundleService {
                     allowUntrustedIssuers:
                         entity.allowUntrustedIssuers || undefined,
                     allowOverasking: entity.allowOverasking || undefined,
+                    requireSameHolderKey:
+                        entity.requireSameHolderKey || undefined,
                 };
             case "AttributeProvider":
                 return {

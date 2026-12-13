@@ -104,6 +104,10 @@ Identity brokers such as Keycloak recognize a returning user by `sub` and map cl
 
 Set them when you create the client or with `PATCH /api/verifier/oidc-clients/{id}`; `null` removes them.
 
+### One holder for all credentials
+
+When the presentation configuration asks for several credentials, the ID token carries all of them under `credentials`. If your application treats the credentials of one sign-in as one identity, set `requireSameHolderKey` in the presentation configuration, so that EUDIPLO refuses a response whose credentials are bound to different holder keys: [One holder for all credentials](./dcql.md#one-holder-for-all-credentials).
+
 ## Same device and cross device
 
 The sign-in page shows a QR code for a wallet on another device and a button for a wallet on the same device. Only the browser that started the sign-in can finish it. `acr` says which flow happened:

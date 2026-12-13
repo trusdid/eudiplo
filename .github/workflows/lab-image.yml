@@ -1,0 +1,80 @@
+# The image of the backend for the lab of trusdid (bqtrust-home ADR-0213). A workflow of this
+# fork, not for upstream: see .github/TRUSDID.md.
+#
+#   Actions -> Lab image -> Run workflow (branch main)
+#
+# Builds the backend image (the stage eudiplo of the Dockerfile) for linux/arm64 from the commit
+# at the head of main, starts it once as CI does, and publishes it as a pre-release named
+# lab-<commit>: the image as a tar file, and SHA256SUMS. The lab downloads the tar file, checks
+# its hash against the one that its release.env names, and loads it
+# (fabaleus-macmini labs/deploy-eaa.sh). Nothing is pushed to a registry.
+name: Lab image
+run-name: lab image of ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and publish the lab image
+    if: github.repository == 'trusdid/eudiplo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: write # make the pre-release and its tag; nothing else
+    env:
+      IMAGE: eudiplo-fork:${{ github.sha }}
+      ARCHIVE: eudiplo-fork-${{ github.sha }}-linux-arm64.tar
+      TAG: lab-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Compute version
+        id: version
+        run: echo "version=$(scripts/ci-version.sh "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+
+      - name: Build the backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: eudiplo
+          platforms: linux/arm64
+          load: true
+          tags: ${{ env.IMAGE }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            REVISION=${{ github.sha }}
+
+      - name: Smoke-test the image
+        run: scripts/smoke-test-image.sh backend "$IMAGE"
+
+      - name: Save the image
+        run: |
+          set -euo pipefail
+          docker save -o "$ARCHIVE" "$IMAGE"
+          sha256sum "$ARCHIVE" | tee SHA256SUMS
+          ls -l "$ARCHIVE"
+
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "$ARCHIVE" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "Lab image of ${GITHUB_SHA:0:7}" \
+            --notes "The backend image for the lab of trusdid, linux/arm64, built from commit $GITHUB_SHA (version $VERSION). Not a release of EUDIPLO."
+          echo "### Lab image" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"

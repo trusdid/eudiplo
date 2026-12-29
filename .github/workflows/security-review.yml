@@ -17,6 +17,10 @@
 #   ANTHROPIC_SERVICE_ACCOUNT_ID (svac_...), ANTHROPIC_WORKSPACE_ID (wrkspc_..., optional).
 # The model is the variable SECURITY_REVIEW_MODEL, or the one named below.
 #
+# The job runs "claude -p" itself and does not use anthropics/claude-code-action: the monthly API
+# credit of the Claude Team plan does not cover a run that the action starts. The credit is that
+# of the Console organisation linked to the plan, so ANTHROPIC_ORGANIZATION_ID must name that one.
+#
 # The name of this workflow is part of the rule at the Claude Console: do not change it alone.
 #
 # This file is the same in every repository of the organisation: change it in
@@ -61,8 +65,8 @@ jobs:
             echo "::error::The variables ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID and ANTHROPIC_SERVICE_ACCOUNT_ID are not all set. No review was made."
             exit 1
           fi
-      # The base branch at the root: the action expects a repository there, and takes the
-      # settings for Claude Code from it, never from the pull request.
+      # The base branch at the root, for the reviewer to compare with. No settings file for Claude
+      # Code is taken from it, nor from the pull request: see --restricted below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -85,17 +89,24 @@ jobs:
           # settings. Both are still in pr.diff, where the reviewer reads them as a change.
           find . -type l -delete
           find . \( -name .claude -o -name CLAUDE.md -o -name CLAUDE.local.md -o -name .mcp.json \) -prune -exec rm -r {} +
+      - name: Install Claude Code
+        env:
+          VERSION: 2.1.358
+        run: |
+          mkdir -p "$RUNNER_TEMP/claude-code"
+          cd "$RUNNER_TEMP/claude-code"
+          npm install --no-audit --no-fund --loglevel=error --prefix . "@anthropic-ai/claude-code@$VERSION"
+          ./node_modules/.bin/claude --version
       - name: Review
         id: review
-        uses: anthropics/claude-code-action@e64b670fe3349ddab6c8e02eb5d8fa3abfa981ae # v1.0.298
-        with:
-          github_token: ${{ github.token }}
-          allowed_bots: "*" # a pull request of a thread is opened by an app; forks are refused above
-          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          anthropic_workspace_id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
-          prompt: |
+        env:
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          MODEL: ${{ vars.SECURITY_REVIEW_MODEL || 'claude-opus-5-6' }}
+          SCHEMA: '{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"type":"string","enum":["HIGH","MEDIUM","LOW"]},"file":{"type":"string"},"line":{"type":"integer"},"title":{"type":"string"},"description":{"type":"string"},"recommendation":{"type":"string"}},"required":["severity","file","title","description"]}}},"required":["verdict","summary","findings"]}'
+          PROMPT: |
             You are the security reviewer of a pull request. You did not write this code.
 
             The change is the file pr.diff in the working folder. The files of the pull request,
@@ -124,13 +135,60 @@ jobs:
 
             Answer with the structured result only: verdict "fail" when at least one finding is
             HIGH, else "pass".
-          claude_args: |
-            --model ${{ vars.SECURITY_REVIEW_MODEL || 'claude-opus-5-5' }}
-            --max-turns 60
-            --add-dir pr-head
-            --allowedTools "Read,Glob,Grep"
-            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent"
-            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"type":"string","enum":["HIGH","MEDIUM","LOW"]},"file":{"type":"string"},"line":{"type":"integer"},"title":{"type":"string"},"description":{"type":"string"},"recommendation":{"type":"string"}},"required":["severity","file","title","description"]}}},"required":["verdict","summary","findings"]}'
+        run: |
+          # An empty value is not the same as no value.
+          if [ -z "$ANTHROPIC_WORKSPACE_ID" ]; then unset ANTHROPIC_WORKSPACE_ID; fi
+
+          # The identity token of GitHub lives for about five minutes and can be exchanged once, so
+          # a new one is written every four minutes while the review runs. The folder is outside
+          # the working folder: the reviewer cannot read it.
+          identity="$RUNNER_TEMP/claude-identity"
+          mkdir -m 700 "$identity"
+          export ANTHROPIC_IDENTITY_TOKEN_FILE="$identity/token"
+          write_token() {
+            local token
+            token="$(curl -sSf --retry 3 --max-time 30 \
+              -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" | jq -er .value)" || return 1
+            printf '%s' "$token" > "$identity/token.new"
+            mv "$identity/token.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
+          }
+          if ! write_token; then
+            echo "::error::GitHub gave no identity token. No review was made."
+            exit 1
+          fi
+          ( while sleep 240; do write_token || true; done ) > /dev/null 2>&1 &
+          refresher=$!
+          trap 'kill "$refresher" 2> /dev/null || true; rm -rf "$identity"' EXIT
+
+          # Claude may read, list and search files in the working folder. It does not get the
+          # variables with which a new identity token can be asked.
+          output="$RUNNER_TEMP/review.json"
+          code=0
+          env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
+            "$RUNNER_TEMP/claude-code/node_modules/.bin/claude" -p "$PROMPT" \
+            --model "$MODEL" \
+            --max-turns 60 \
+            --restricted \
+            --strict-mcp-config \
+            --tools "Read,Glob,Grep" \
+            --allowedTools "Read,Glob,Grep" \
+            --permission-mode dontAsk \
+            --no-session-persistence \
+            --output-format json \
+            --json-schema "$SCHEMA" \
+            < /dev/null > "$output" || code=$?
+
+          jq -r '"Turns: \(.num_turns // "unknown"). Estimated cost: $\(.total_cost_usd // "unknown")."' "$output" || true
+          if [ "$code" != "0" ] || ! jq -e '.is_error == false and (.structured_output | type == "object")' "$output" > /dev/null; then
+            jq -r '"Reason: " + (.subtype // "unknown"), (if .is_error then (.result // ((.errors // []) | join("; "))) else empty end)' "$output" || true
+            echo "::error::Claude gave no result (exit code $code)."
+            exit 1
+          fi
+          {
+            echo "structured_output=$(jq -c .structured_output "$output")"
+            echo "conclusion=success"
+          } >> "$GITHUB_OUTPUT"
       - name: Write the result, and pass or fail
         if: always()
         env:
